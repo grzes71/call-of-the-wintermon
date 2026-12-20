@@ -206,12 +206,16 @@ def test_dli_memory_bounds_and_zeropage_allocations():
     assert seg_6800 is not None, "Segment starting at $6800 not found"
     assert seg_6800[0] > end, "Segment at $6800 must not overlap DLI segment"
 
-    # Verify active PMG segment at $6B00 exists
-    pmg_seg = next((s for s in segments if s[0] == 0x6B00), None)
-    assert pmg_seg is not None, "Active PMG segment starting at $6B00 not found"
+    # Verify the active PMG area (runtime BSS, not stored in the XEX) is not overlapped by any segment
+    mem, labels = load_xex_and_symbols()
+    pmg_start = labels["PMG_MISSILES"]
+    pmg_end = pmg_start + labels["PMG_ACTIVE_SIZE"] - 1
+    for seg_start, seg_end, _ in segments:
+        assert seg_end < pmg_start or seg_start > pmg_end, (
+            f"Segment ${seg_start:04X}-${seg_end:04X} overlaps active PMG ${pmg_start:04X}-${pmg_end:04X}"
+        )
 
     # Verify Zero Page variables
-    mem, labels = load_xex_and_symbols()
     for var in ["DLI_SAVE_A", "DLI_SAVE_X", "DLI_SAVE_Y", "DLI_PAS_IDX", "DLI_ACTIVE_OFFSET", "DLI_PENDING_OFFSET", "DLI_SWAP_REQUESTED"]:
         addr = labels[var]
         assert 0x80 <= addr <= 0xFF, f"Zero page variable {var} (${addr:02X}) must be in $80-$FF"
