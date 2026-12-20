@@ -11,11 +11,24 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Release XEX assets: call_of_the_wintermon[_pl|_en][-<version>].xex
+# (releases up to v0.5.x have no version suffix).
+_XEX_ASSET_RE = re.compile(r"^.+?(?:_(?P<lang>pl|en))?(?:-\d[\w.+-]*)?\.xex$", re.IGNORECASE)
+
+
+def classify_xex_asset(name: str) -> str | None:
+    """Return "pl", "en" or "default" for a release XEX asset name, None otherwise."""
+    match = _XEX_ASSET_RE.match(name)
+    if not match:
+        return None
+    return (match.group("lang") or "default").lower()
 
 
 def fetch_github_releases(repo_slug: str, token: str | None = None) -> list[dict]:
@@ -81,11 +94,12 @@ def export_releases_json(
         pdf_url = None
         for a in rel.get("assets", []):
             aname = a.get("name", "")
-            if aname.endswith("_pl.xex"):
+            xex_kind = classify_xex_asset(aname)
+            if xex_kind == "pl":
                 xex_pl_url = a.get("browser_download_url")
-            elif aname.endswith("_en.xex"):
+            elif xex_kind == "en":
                 xex_en_url = a.get("browser_download_url")
-            elif aname.endswith(".xex"):
+            elif xex_kind == "default":
                 xex_url = a.get("browser_download_url")
             elif aname.endswith(".pdf"):
                 pdf_url = a.get("browser_download_url")
