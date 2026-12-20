@@ -4,7 +4,7 @@
 ;
 ; Layout:
 ; - Narrow playfield (32 bytes = 16 characters wide, columns 0..15)
-; - Height: 8 lines in ANTIC Mode D (16 scanlines) = 256 bytes (HUD_VRAM = $3E60)
+; - Height: 8 lines in ANTIC Mode D (16 scanlines) = 256 bytes (HUD_VRAM = GAME_VRAM + 3680)
 ; - Columns 0..7: Player lives (up to 8 heart glyphs, code 64, color %01 = RED)
 ; - Columns 8..11: Space (0)
 ; - Column 12: Special disc glyph (code 61, color %11 = GOLD)
@@ -166,7 +166,7 @@ hud_expand_nibble
 
 ; ==============================================================================
 ; HUD CLEAR VRAM
-; Clears all 256 bytes of HUD_VRAM ($3E60-$3F5F) to 0.
+; Clears all 256 bytes of HUD_VRAM to 0.
 ; ==============================================================================
 .proc hud_clear_vram
     lda #0

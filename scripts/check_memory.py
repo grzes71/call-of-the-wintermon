@@ -1,191 +1,208 @@
 """Validate memory map and bounds for Atari 8-bit executable (.xex).
 
 Enforces project rules:
-1. All user segments must end at or below $BFFF.
-2. OS ROM ($C000-$CFFF, $E000-$FFFF) and Hardware registers ($D000-$DFFF) must never be overwritten.
-3. Display lists must not cross a 1 KB ($0400) boundary.
-4. Reports segment allocations and remaining headroom.
+1. All user segments must end at or below $BFFF (OS ROM $C000-$CFFF / $E000-$FFFF
+   and hardware registers $D000-$DFFF must never be overwritten).
+2. No two loaded segments may overlap.
+3. No loaded segment may overlap a runtime-only (BSS) buffer such as the gameplay
+   VRAM or the active PMG area. Those buffers come from the MADS label table, so the
+   check follows `main.asm` when a buffer moves.
+4. Every display list must stay inside one 1 KB page, and the screen memory each
+   LMS run fetches must stay inside one 4 KB block (ANTIC counter wrap rules).
+5. The sprite/render segment keeps room for at least one typical sprite.
+6. Reports segment allocations, free blocks and remaining headroom.
 """
-
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
+try:  # executed as `python scripts/check_memory.py`
+    from memory_layout import (
+        DLIST_SYMBOLS,
+        USER_RAM_END,
+        USER_RAM_START,
+        Region,
+        bss_regions,
+        default_lab_path,
+        load_labels,
+        memory_image,
+        parse_raw_segments,
+        walk_display_list,
+    )
+except ImportError:  # imported as `scripts.check_memory` (pytest)
+    from scripts.memory_layout import (
+        DLIST_SYMBOLS,
+        USER_RAM_END,
+        USER_RAM_START,
+        Region,
+        bss_regions,
+        default_lab_path,
+        load_labels,
+        memory_image,
+        parse_raw_segments,
+        walk_display_list,
+    )
+
+VECTOR_ADDRS = (0x02E0, 0x02E2)
+TYPICAL_SPRITE_COST = 44  # 20 rows x 2 frames + 2 frame pointers x 2 bytes
+
 
 def parse_xex_segments(data: bytes) -> list[tuple[int, int, int]]:
     """Parse segments from an Atari DOS XEX binary file.
 
-    Returns list of (start_addr, end_addr, size).
+    Returns list of (start_addr, end_addr, size) exactly as stored in the file.
     """
-    segments: list[tuple[int, int, int]] = []
-    pos = 2 if len(data) >= 2 and data[:2] == b"\xff\xff" else 0
-
-    while pos + 4 <= len(data):
-        start = data[pos] | (data[pos + 1] << 8)
-        end = data[pos + 2] | (data[pos + 3] << 8)
-        pos += 4
-
-        # If secondary header $FFFF is encountered, re-read start/end
-        if start == 0xFFFF:
-            if pos + 4 > len(data):
-                break
-            start = data[pos] | (data[pos + 1] << 8)
-            end = data[pos + 2] | (data[pos + 3] << 8)
-            pos += 4
-
-        raw_size = end - start + 1
-        if raw_size <= 0 or pos + raw_size > len(data):
-            break
-
-        # Merge uninitialized BSS buffers ($3000-$3F5F GAME_VRAM and $6B00-$6FFF PMG)
-        # with their immediately following XEX segments so RAM accounting remains exact.
-        if start == 0x3F60:
-            start = 0x3000
-        elif start == 0x7000 and not any(s[0] == 0x6B00 for s in segments):
-            start = 0x6B00
-        size = end - start + 1
-
-        segments.append((start, end, size))
-        pos += raw_size
-
-    return segments
+    return [(start, end, end - start + 1) for start, end, _ in parse_raw_segments(data)]
 
 
-def check_memory(xex_path: Path) -> int:
+def _segment_name(start: int, labels: dict[str, int]) -> str:
+    """First label sitting exactly at the segment start (if any)."""
+    names = sorted(n for n, v in labels.items() if v == start and "." not in n and not n.startswith("@"))
+    # Prefer the code/data label over an equate with the same value.
+    preferred = [n for n in names if not n.endswith(("_ADDR", "_SIZE"))]
+    return (preferred or names or ["?"])[0].lower()
+
+
+def _free_blocks(used: bytearray) -> list[Region]:
+    blocks: list[Region] = []
+    addr = USER_RAM_START
+    while addr <= USER_RAM_END:
+        if used[addr]:
+            addr += 1
+            continue
+        start = addr
+        while addr <= USER_RAM_END and not used[addr]:
+            addr += 1
+        blocks.append(Region(start, addr - 1, "free"))
+    return blocks
+
+
+def check_memory(xex_path: Path, lab_path: Path | None = None) -> int:
     """Validate memory segments against Atari hardware and engine architecture rules."""
     if not xex_path.exists():
         print(f"Error: XEX file '{xex_path}' not found.", file=sys.stderr)
         return 1
+    lab_path = lab_path or default_lab_path(xex_path)
+    if not lab_path.exists():
+        print(f"Error: label table '{lab_path}' not found (build with MADS -t).", file=sys.stderr)
+        return 1
 
     data = xex_path.read_bytes()
-    segments = parse_xex_segments(data)
-
-    print("=" * 60)
-    print(f"ATARI MEMORY VALIDATION: {xex_path.name}")
-    print("=" * 60)
-
+    raw = parse_raw_segments(data)
+    labels = load_labels(lab_path)
+    image, loaded = memory_image(raw)
     errors: list[str] = []
-    total_user_bytes = 0
 
-    for start, end, size in segments:
-        seg_type = "DATA/CODE"
-        if start == 0x02E0 or start == 0x02E2:
-            seg_type = "VECTOR (RUNAD/INITAD)"
-        elif start == 0x2000:
-            seg_type = "Engine & State Machine Code"
-        elif start == 0x2400:
-            seg_type = "Intro Font / Text VRAM / DLIST"
-        elif start == 0x2A00:
-            seg_type = "Intro Display List"
-        elif start in (0x2A30, 0x2B00):
-            seg_type = "Tileset Metadata, Status Line & SFX Engine"
-        elif start in (0x5000, 0x2C30, 0x2D00):
-            seg_type = "Scene Runtime Engine (secrets/channel dispatch/enemies/sfx)"
-        elif start in (0xA800, 0xA400, 0xA300, 0xA220, 0x9DFE, 0x9DFC, 0x9E00):
-            seg_type = "Scene SoA Tables, DLI Blocks & Pointer Tables (grows with scene count)"
-        elif start == 0x3000:
-            seg_type = "Gameplay VRAM (ANTIC Mode D 160x96) + DLIST"
-        elif start == 0x3F00:
-            seg_type = "Gameplay Display List"
-        elif start == 0x4000:
-            seg_type = "Title Vertical Scroll VRAM & Text"
-        elif start == 0x6000:
-            seg_type = "Title Display List"
-        elif start == 0x6100:
-            seg_type = "Unified DLI Double Buffers"
-        elif start == 0x5C00:
-            seg_type = "Game Over / Victory Module (2 display lists + DLI chain + builder)"
-        elif start in (0xBC00, 0xBD00):
-            seg_type = "Game Over Texts (generated compact data)"
-        elif start == 0x6800:
-            seg_type = "Render Lookup Tables + Intro Screen Handler"
-        elif start == 0x69C0:
-            seg_type = "Intro Screen Handler (relocated from $2000)"
-        elif start == 0x6B00:
-            seg_type = "Active PMG (1.25 KB) + Audio Player & Music"
-        elif start == 0x7000:
-            seg_type = "Audio Player & Music Buffers"
-        elif start in (0x79D0, 0x7A00):
-            seg_type = "Playfield Blitter Engine & Sprites Data"
-        elif start == 0x8000:
-            seg_type = "ANTIC Mode E Tileset Bitmaps"
+    print("=" * 72)
+    print(f"ATARI MEMORY VALIDATION: {xex_path.name}  (symbols: {lab_path.name})")
+    print("=" * 72)
 
-        if start != 0x02E0 and start != 0x02E2:
-            total_user_bytes += size
+    payload = [(s, e) for s, e, _ in raw if s not in VECTOR_ADDRS]
+    for start, end, _ in raw:
+        kind = "VECTOR (RUNAD/INITAD)" if start in VECTOR_ADDRS else _segment_name(start, labels)
+        print(f"Segment: ${start:04X} - ${end:04X}  ({end - start + 1:5d} bytes)  [{kind}]")
 
-        print(
-            f"Segment: ${start:04X} - ${end:04X}  ({size:5d} bytes)  [{seg_type}]"
-        )
+    # Rule 1: user RAM window
+    for start, end in payload:
+        if end > USER_RAM_END or start < 0x0200:
+            errors.append(f"Segment ${start:04X}-${end:04X} leaves the user RAM window ($0200-$BFFF)!")
 
-        # Skip vector targets for memory boundary checks
-        if start == 0x02E0 or start == 0x02E2:
+    # Rule 2: loaded segments must not overlap (checked in address order, the XEX may be out of order)
+    prev: tuple[int, int] | None = None
+    for start, end in sorted(payload):
+        if prev is not None and start <= prev[1]:
+            errors.append(
+                f"Segment ${start:04X}-${end:04X} overlaps the previous segment ${prev[0]:04X}-${prev[1]:04X}!"
+            )
+        prev = (start, end)
+
+    # Rule 3: loaded segments must not overlap runtime-only buffers
+    try:
+        bss = bss_regions(labels)
+    except KeyError as exc:
+        errors.append(str(exc))
+        bss = []
+    print("-" * 72)
+    for region in bss:
+        print(f"BSS:     ${region.start:04X} - ${region.end:04X}  ({region.size:5d} bytes)  [{region.name}]")
+        for start, end in payload:
+            if start <= region.end and end >= region.start:
+                errors.append(
+                    f"Segment ${start:04X}-${end:04X} overlaps runtime buffer "
+                    f"${region.start:04X}-${region.end:04X} ({region.name})!"
+                )
+        if region.end > USER_RAM_END:
+            errors.append(f"BSS buffer ${region.start:04X}-${region.end:04X} runs past $BFFF!")
+
+    # Rule 4: display lists inside one 1 KB page, LMS runs inside one 4 KB block
+    for sym in DLIST_SYMBOLS:
+        if sym not in labels:
+            errors.append(f"Display list symbol {sym} missing from the label table")
             continue
+        start = labels[sym]
+        try:
+            end, lms_runs = walk_display_list(image, loaded, start)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        if start >> 10 != end >> 10:
+            errors.append(f"Display list {sym.lower()} ${start:04X}-${end:04X} crosses a 1 KB boundary!")
+        for addr, nbytes in lms_runs:
+            if addr == 0:  # patched at runtime (e.g. the scene title card)
+                continue
+            last = addr + nbytes - 1
+            if addr >> 12 != last >> 12:
+                errors.append(
+                    f"Display list {sym.lower()}: LMS ${addr:04X} fetches up to ${last:04X} "
+                    "and crosses a 4 KB boundary!"
+                )
 
-        # Rule 1 & 2: Boundary checks
-        if start >= 0xC000:
-            errors.append(
-                f"Segment ${start:04X}-${end:04X} overlaps OS ROM ($C000+)!"
-            )
-        elif end >= 0xC000:
-            errors.append(
-                f"Segment ${start:04X}-${end:04X} exceeds $BFFF user limit into OS ROM!"
-            )
-        elif 0xD000 <= start <= 0xDFFF or 0xD000 <= end <= 0xDFFF:
-            errors.append(
-                f"Segment ${start:04X}-${end:04X} overlaps Hardware Registers ($D000-$DFFF)!"
-            )
-
-    # Rule 3: no two payload segments may overlap. Checked in address order, because the XEX
-    # may emit segments out of address order (e.g. the scene tables above the tilesets).
-    prev_end: int | None = None
-    for start, end, size in sorted(seg for seg in segments if seg[0] not in (0x02E0, 0x02E2)):
-        if prev_end is not None and start <= prev_end:
-            errors.append(
-                f"Segment ${start:04X}-${end:04X} overlaps the previous segment ending at ${prev_end:04X}!"
-            )
-        prev_end = end
-
-    # Scene data tables headroom: how much room is left for additional scenes
-    scene_tables_seg = next((s for s in segments if s[0] in (0xA800, 0xA400, 0xA300, 0xA220, 0x9DFE, 0x9DFC, 0x9E00)), None)
-    if scene_tables_seg:
-        st_start, st_end, st_size = scene_tables_seg
-        # The Game Over text segment sits in the same window, so its bytes are not
-        # available for more scenes.
-        go_text_seg = next((s for s in segments if s[0] in (0xBC00, 0xBD00)), None)
-        st_reserved = go_text_seg[2] if go_text_seg else 0
-        st_headroom = 0xBFFF - st_end - st_reserved
+    # Rule 5 / reports: headroom of the growing segments
+    print("-" * 72)
+    seg_end = {s: e for s, e in payload}
+    scene_tables = labels.get("SCENE_TABLES")
+    if scene_tables in seg_end:
+        st_end = seg_end[scene_tables]
         print(
-            f"Scene Data Tables (${st_start:04X}-$BFFF) used {st_size} bytes, "
-            f"{st_headroom} bytes left for additional scenes"
-            + (f" (Game Over texts reserve {st_reserved} bytes)" if st_reserved else "")
+            f"Scene Data Tables (${scene_tables:04X}-$BFFF) used {st_end - scene_tables + 1} bytes, "
+            f"{USER_RAM_END - st_end} bytes left for additional scenes"
         )
-
-    # Dedicated check for Render Code / Sprites segment ($7A00-$7FFF) headroom before $8000
-    # Cost of a typical sprite: 20 rows/frame * 2 frames + 2 frames * 2 bytes pointer = 44 bytes (or 48 bytes with SoA tables)
-    TYPICAL_SPRITE_COST = 44
-    render_code_seg = next((s for s in segments if s[0] == 0x7A00 or s[0] == 0x79D0), None)
-    if render_code_seg:
-        r_start, r_end, r_size = render_code_seg
-        r_headroom = 0x8000 - (r_end + 1)
+    render_code = labels.get("RENDER_CODE")
+    if render_code in seg_end:
+        r_headroom = 0x8000 - (seg_end[render_code] + 1)
         print(
-            f"Sprite/Render Engine Segment ($7A00-$7FFF) Headroom before $8000: "
+            f"Sprite/Render Engine Segment (${render_code:04X}-$7FFF) Headroom before $8000: "
             f"{r_headroom} bytes (Typical sprite cost: {TYPICAL_SPRITE_COST} B)"
         )
         if r_headroom < TYPICAL_SPRITE_COST:
             errors.append(
-                f"Krytyczny brak pamięci: rezerwa segmentu danych sprite'ów ($7A00) wynosi tylko {r_headroom} B "
-                f"(wymagane minimum {TYPICAL_SPRITE_COST} B na 1 typowy sprite)!"
+                f"Krytyczny brak pamięci: rezerwa segmentu danych sprite'ów (${render_code:04X}) wynosi tylko "
+                f"{r_headroom} B (wymagane minimum {TYPICAL_SPRITE_COST} B na 1 typowy sprite)!"
             )
 
-    print("-" * 60)
+    # Accounting over $2000-$BFFF: loaded bytes + BSS buffers
+    used = bytearray(0x10000)
+    for start, end in payload:
+        used[start : end + 1] = b"\x01" * (end - start + 1)
+    for region in bss:
+        used[region.start : region.end + 1] = b"\x01" * region.size
+    window = USER_RAM_END - USER_RAM_START + 1
+    total_used = sum(used[USER_RAM_START : USER_RAM_END + 1])
+    low_bss = sum(r.size for r in bss if r.end < USER_RAM_START)
+    free = _free_blocks(used)
+    largest = max(free, key=lambda r: r.size, default=None)
+
+    print("-" * 72)
     print(f"XEX Binary File Size:     {len(data):,} bytes")
-    print(f"Total User RAM Allocated: {total_user_bytes:,} bytes")
-    # Base user RAM available: $2000 to $BFFF = $A000 (40,960 bytes)
-    headroom = 40960 - total_user_bytes
-    print(f"Estimated Available Headroom below $C000: {headroom:,} bytes")
-    print("=" * 60)
+    print(f"Total User RAM Allocated: {total_used:,} bytes in $2000-$BFFF (loaded + BSS)")
+    if low_bss:
+        print(f"BSS below $2000:          {low_bss:,} bytes (runtime only, DOS area reused after load)")
+    print(f"Estimated Available Headroom below $C000: {window - total_used:,} bytes in {len(free)} blocks")
+    if largest:
+        print(f"Largest free block:       ${largest.start:04X}-${largest.end:04X} ({largest.size:,} bytes)")
+    print("=" * 72)
 
     if errors:
         for err in errors:
@@ -199,8 +216,10 @@ def check_memory(xex_path: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Atari 8-bit XEX memory boundaries.")
     parser.add_argument("xex", type=Path, help="Path to .xex file to validate")
+    parser.add_argument("--lab", type=Path, default=None,
+                        help="MADS label table (default: gen/main.lab, or gen/main_en.lab for *_en.xex)")
     args = parser.parse_args()
-    return check_memory(args.xex)
+    return check_memory(args.xex, args.lab)
 
 
 if __name__ == "__main__":

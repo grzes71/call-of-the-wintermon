@@ -237,17 +237,22 @@ def test_text_buffer_centering_and_blanks(variant: str, game_result: int):
     actual = list(mem[text:text + 720])
     assert actual == reference_text_buffer(variant), f"{variant}: text buffer differs"
 
-    # The text buffer must sit right after the header buffer ($3140).
+    # The text buffer must sit right after the header buffer (GAME_VRAM + $140).
     header = labels["GAMEOVER_HEADER_BUF"]
     assert text == header + 320
 
     # Nothing past the 1040 cleared bytes may be touched.
-    sentinel = 0x3410
+    # (the active PMG area directly below GAME_VRAM is cleared on purpose, so the
+    # "before" sentinel sits below whichever buffer starts first)
+    vram = labels["GAME_VRAM"]
+    pmg = labels["PMG_MISSILES"]
+    before = (pmg if pmg + labels["PMG_ACTIVE_SIZE"] == vram else vram) - 1
+    sentinel = vram + 0x410
     mem[sentinel] = 0xAA
-    mem[0x3000 - 1] = 0x55
+    mem[before] = 0x55
     init_gameover(mpu, mem, labels, game_result)
     assert mem[sentinel] == 0xAA, "the first byte after the buffers must stay untouched"
-    assert mem[0x3000 - 1] == 0x55, "the byte before the buffers must stay untouched"
+    assert mem[before] == 0x55, "the byte before the buffers must stay untouched"
 
 
 def test_reentry_from_the_other_variant_clears_the_previous_screen():

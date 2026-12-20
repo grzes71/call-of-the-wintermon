@@ -1,7 +1,7 @@
 ; ==============================================================================
 ; PLATFORMS_CARRY.ASM — Platform Object Carrying Engine
 ; Target: Atari 800XL / 65XE (MOS 6502)
-; Relocated to free headroom before PMG missiles ($6A6A-$6AE0 < $6B00)
+; Lives after scenes/intro.asm in the $69C0 block (must end below $6B00)
 ; ==============================================================================
 
 ; ==============================================================================

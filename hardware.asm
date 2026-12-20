@@ -98,6 +98,7 @@ ATRACT      = $004D     ; Rejestr Attract Mode (0 = wyłączony)
 VDSLST      = $0200     ; Wektor przerwania DLI
 VVBLKD      = $0222     ; Wektor VBI Deferred
 VVBLKI      = $0224     ; Wektor VBI Immediate
+COLDST      = $0244     ; Flaga zimnego startu (<>0: RESET wykonuje zimny start)
 SDMCTL      = $022F     ; Cień DMACTL
 SDLSTL      = $0230     ; Cień DLISTL
 SDLSTH      = $0231     ; Cień DLISTH

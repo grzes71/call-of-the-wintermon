@@ -26,19 +26,10 @@ flip_byte_2bpp
     .byte $0B, $4B, $8B, $CB, $1B, $5B, $9B, $DB, $2B, $6B, $AB, $EB, $3B, $7B, $BB, $FB
     .byte $0F, $4F, $8F, $CF, $1F, $5F, $9F, $DF, $2F, $6F, $AF, $EF, $3F, $7F, $BF, $FF
 
-; --- Playfield Row Offset Lookup Tables (96 rows x 40 bytes/row at $3000) ---
+; --- Playfield Row Offset Lookup Tables (96 rows x 40 bytes/row from GAME_VRAM) ---
+; Generated from GAME_VRAM so the tables follow the buffer when it moves.
 playfield_row_lo
-    .byte $00, $28, $50, $78, $A0, $C8, $F0, $18, $40, $68, $90, $B8, $E0, $08, $30, $58
-    .byte $80, $A8, $D0, $F8, $20, $48, $70, $98, $C0, $E8, $10, $38, $60, $88, $B0, $D8
-    .byte $00, $28, $50, $78, $A0, $C8, $F0, $18, $40, $68, $90, $B8, $E0, $08, $30, $58
-    .byte $80, $A8, $D0, $F8, $20, $48, $70, $98, $C0, $E8, $10, $38, $60, $88, $B0, $D8
-    .byte $00, $28, $50, $78, $A0, $C8, $F0, $18, $40, $68, $90, $B8, $E0, $08, $30, $58
-    .byte $80, $A8, $D0, $F8, $20, $48, $70, $98, $C0, $E8, $10, $38, $60, $88, $B0, $D8
+    :GAME_VRAM_LINES .byte <(GAME_VRAM + # * GAME_VRAM_PITCH)
 
 playfield_row_hi
-    .byte $30, $30, $30, $30, $30, $30, $30, $31, $31, $31, $31, $31, $31, $32, $32, $32
-    .byte $32, $32, $32, $32, $33, $33, $33, $33, $33, $33, $34, $34, $34, $34, $34, $34
-    .byte $35, $35, $35, $35, $35, $35, $35, $36, $36, $36, $36, $36, $36, $37, $37, $37
-    .byte $37, $37, $37, $37, $38, $38, $38, $38, $38, $38, $39, $39, $39, $39, $39, $39
-    .byte $3A, $3A, $3A, $3A, $3A, $3A, $3A, $3B, $3B, $3B, $3B, $3B, $3B, $3C, $3C, $3C
-    .byte $3C, $3C, $3C, $3C, $3D, $3D, $3D, $3D, $3D, $3D, $3E, $3E, $3E, $3E, $3E, $3E
+    :GAME_VRAM_LINES .byte >(GAME_VRAM + # * GAME_VRAM_PITCH)

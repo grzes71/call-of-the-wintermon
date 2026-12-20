@@ -25,7 +25,8 @@ def test_parse_xex_segments_from_built_binary():
     assert len(segments) >= 10
     starts = [s[0] for s in segments]
     assert 0x2000 in starts  # Code
-    assert 0x3000 in starts  # Gameplay VRAM
+    assert 0x3F60 in starts  # Gameplay display lists (VRAM itself is BSS below $2000)
+    assert all(s >= 0x2000 or s in (0x02E0, 0x02E2) for s in starts)
     assert 0x4000 in starts  # Title VRAM
     assert 0x8000 in starts  # Tilesets
 
@@ -35,9 +36,8 @@ def test_identify_segment():
     assert cat == "CODE"
     assert "Engine" in name
 
-    name, cat, col, _ = identify_segment(0x3000, 0x3F88, 3977)
-    assert cat == "GRAPHICS"
-    assert "VRAM" in name
+    name, cat, col, _ = identify_segment(0x3F60, 0x3FED, 142)
+    assert cat == "DLIST"
 
     name, cat, col, _ = identify_segment(0x8000, 0xBF6C, 16237)
     assert cat == "BITMAPS"
