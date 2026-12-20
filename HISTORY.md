@@ -2,6 +2,13 @@
 
 <!-- AGENT INSTRUCTIONS: Add new entries below this comment. Use format: ## [YYYY-MM-DD] - [Brief Title] -->
 
+## [2026-12-20] - Project Audit: State, Fixes and Memory Budget for New Music Player
+
+- **Audit report ([AUDIT_2026-12.md](AUDIT_2026-12.md))**: read-only audit of v0.5.0 (`4e36f6b`). Build PL/EN, 797/797 tests and `check_memory.py` pass.
+  - Measured memory map: 2,389 B free (PL), largest block 1,533 B; the `$4000-$4FFF` block is 100 % full (intro music ends at `$4FFF`).
+  - Fix list (FIX-01..08): full `$4000` block, BSS regions not protected by `check_memory.py`, documented-but-missing DL 1 KB check, stale address comments.
+  - Memory plan for the new >2 KB DSL player: move BSS buffers (game VRAM, PMG) to `$0800-$1FFF` (+5,216 B), consolidate music into one block, then quick wins and music data compression.
+
 ## [2026-11-09] - Add Cthulhu Enemy and Update Scene Definitions
 
 - **Sprites & Enemies ([sprites/objects.sprite.json](sprites/objects.sprite.json), [scenes/definitions.json](scenes/definitions.json))**:
