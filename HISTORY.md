@@ -2,6 +2,14 @@
 
 <!-- AGENT INSTRUCTIONS: Add new entries below this comment. Use format: ## [YYYY-MM-DD] - [Brief Title] -->
 
+## [2026-12-20] - Move Runtime Buffers Below $2000 (+5,216 B for Music) and Harden Memory Checks
+
+- **BSS relocation ([main.asm](main.asm))**: gameplay VRAM moved from `$3000` to `$1000-$1F5F` and the active PMG from `$6B00` (PMBASE `$68`) to `$0B00-$0FFF` (PMBASE `$08`), in the DOS area that the game only uses after the XEX has loaded. Frees `$3000-$3F5F` (3,936 B) and `$6B00-$6FFF` (1,280 B, next to the audio block at `$7000`). Free RAM in `$2000-$BFFF`: **2,389 B -> 7,582 B** (PL), largest block 1,533 B -> 3,953 B.
+- **Start-up safety ([main.asm](main.asm), [hardware.asm](hardware.asm))**: `start` sets `COLDST = 1` (RESET reboots instead of warm-starting into the overwritten DOS) and resets both VBI vectors to the OS exits via `SETVBV`.
+- **Address-independent code ([engine/render_tables.asm](engine/render_tables.asm))**: playfield row offset tables are generated from `GAME_VRAM` instead of hard-coded `$30..$3E` bytes; comments in engine/scene files no longer name absolute VRAM/PMG addresses.
+- **Memory checker ([scripts/check_memory.py](scripts/check_memory.py), [scripts/memory_layout.py](scripts/memory_layout.py))**: reads BSS buffers and display lists from `gen/main.lab` / `gen/main_en.lab`; fails if a segment overlaps a BSS buffer, a display list crosses 1 KB or an LMS run crosses 4 KB; reports the largest free block. [scripts/generate_memory_map.py](scripts/generate_memory_map.py) no longer folds segments into the old BSS ranges.
+- **Tests**: new [tests/test_check_memory.py](tests/test_check_memory.py); VRAM/PMG assertions use symbols. 807/807 pass. Checked in atari800 (AltirraOS): title, intro and gameplay render as before.
+
 ## [2026-12-20] - Project Audit: State, Fixes and Memory Budget for New Music Player
 
 - **Audit report ([AUDIT_2026-12.md](AUDIT_2026-12.md))**: read-only audit of v0.5.0 (`4e36f6b`). Build PL/EN, 797/797 tests and `check_memory.py` pass.

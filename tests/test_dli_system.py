@@ -149,10 +149,10 @@ def test_dlist_game_structure_and_dli_flags():
     # Top blank margin: 3x DL_BLANK8 ($70)
     assert list(mem[dl_addr : dl_addr + 3]) == [0x70, 0x70, 0x70]
 
-    # Line 0: DL_MODE_D | DL_LMS ($4D) pointing to GAME_VRAM ($3000)
+    # Line 0: DL_MODE_D | DL_LMS ($4D) pointing to GAME_VRAM
     assert mem[dl_addr + 3] == 0x4D
     lms_target = mem[dl_addr + 4] | (mem[dl_addr + 5] << 8)
-    assert lms_target == 0x3000
+    assert lms_target == labels["GAME_VRAM"]
 
     # Remaining 91 scene lines of Mode D (lines 1..91):
     # DL_DLI ($80) MUST be set on lines 6, 22, 38, 54, 70, 86 (1 line before each platform pas)

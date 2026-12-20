@@ -75,10 +75,8 @@ def parse_xex_segments(data: bytes) -> list[tuple[int, int, int]]:
         if raw_size <= 0 or pos + raw_size > len(data):
             break
 
-        if start == 0x3F60:
-            start = 0x3000
-        elif start == 0x7000 and not any(s[0] == 0x6B00 for s in segments):
-            start = 0x6B00
+        # Runtime-only (BSS) buffers - gameplay VRAM and active PMG - live below
+        # $2000 and are not part of the XEX, so segments are reported as stored.
         size = end - start + 1
 
         segments.append((start, end, size))
@@ -99,9 +97,7 @@ def identify_segment(start: int, end: int, size: int) -> tuple[str, str, str, st
         return "Intro Display List", "DLIST", COLORS["DLIST"], "10-line ANTIC Mode 2 Display List"
     if start in (0x2A30, 0x2B00):
         return "Tileset Metadata, Status Line & SFX", "METADATA", COLORS["METADATA"], "Row offset lookup tables, HUD status line & victory fanfare"
-    if start == 0x3000:
-        return "Gameplay VRAM & DLISTs", "GRAPHICS", COLORS["GRAPHICS"], "Mode D 160x96 ($3000) + dlist_game & dlist_scene_title"
-    if start == 0x3F00:
+    if start in (0x3F00, 0x3F60):
         return "Gameplay Display List", "DLIST", COLORS["DLIST"], "96-line ANTIC Mode D Display List + Title Card DLIST"
     if start == 0x4000:
         return "Title VScroll VRAM & Text", "GRAPHICS", COLORS["GRAPHICS"], "Vertical scroll VRAM ($4000) + Centered text lines ($4078)"
@@ -119,10 +115,6 @@ def identify_segment(start: int, end: int, size: int) -> tuple[str, str, str, st
         return "Intro Screen Handler", "CODE", COLORS["CODE"], "Intro text screen init/run (relocated out of the $2000 block)"
     if start == 0x5C00:
         return "Game Over / Victory Module", "DATA", COLORS["METADATA"], "Game Over & Victory module (display lists, DLI chain, builder)"
-    if start == 0x6B00:
-        if end == 0x6FFF or size == 1280:
-            return "Player-Missile Active Buffer", "PMG", COLORS["PMG"], "1.25 KB active PMG DMA buffer ($6B00-$6FFF)"
-        return "Player-Missile & Audio", "PMG", COLORS["PMG"], "1.25 KB active PMG buffer ($6B00) + Audio Player & Music ($7000)"
     if start == 0x7000:
         return "Audio Player & Music", "AUDIO", COLORS["AUDIO"], f"POKEY Player engine & Title track (${start:04X}-${end:04X})"
     if start in (0x79D0, 0x7A00):
@@ -136,13 +128,17 @@ def identify_segment(start: int, end: int, size: int) -> tuple[str, str, str, st
 def describe_free_gap(start: int, end: int, size: int) -> str:
     """Provide clear human-readable context for what borders this free gap."""
     if end == 0x2FFF:
-        return "Low RAM gap before Gameplay VRAM ($3000) — vacated by scenes data"
+        return "Free tail of the $2A30 block before $3000"
+    if start == 0x3000 or end == 0x3F5F:
+        return "Free block $3000-$3F5F — former gameplay VRAM (now BSS at $1000)"
+    if start == 0x6B00 or end == 0x6FFF:
+        return "Free block $6B00-$6FFF — former active PMG (now BSS at $0B00), adjoins the audio block"
     if end == 0x5FFF:
         return "Free expansion headroom in the $5000 block before Title DLIST ($6000)"
     if start in (0xA800, 0xA400, 0xA300, 0xA220, 0x9DFC, 0x9E00) or end in (0xA7FF, 0xA3FF, 0xA2FF, 0xA21F):
         return "Tile headroom before the Scene Data Tables — keep the tilesets below"
     if end == 0x6AFF or start == 0x69C0:
-        return "Free headroom in PMG block ($6800-$6AFF) before PMG missiles ($6B00)"
+        return "Free headroom after the render tables / intro handler"
     if end == 0x7FFF:
         return "Free headroom in $7000 block before ANTIC Mode E Tilesets ($8000)"
     if end == 0x23FF:
@@ -151,8 +147,8 @@ def describe_free_gap(start: int, end: int, size: int) -> str:
         return "Free space after Title DLIST before DLI double buffers ($6100)"
     if end == 0xBFFF:
         return "Headroom below OS ROM Kernel boundary ($C000)"
-    if end == 0x3EFF or start == 0x3F89:
-        return "Free headroom in $3000 block after Gameplay DLIST"
+    if end == 0x3FFF:
+        return "Free headroom after the gameplay display lists"
     if end == 0x4FFF or start == 0x4FC7:
         return "Free space after Title Scroller before $5000 boundary"
     return f"Unallocated headroom: {size} bytes"
@@ -165,18 +161,6 @@ def build_memory_map(
     # Filter out DOS vectors
     user_segs = [s for s in raw_segments if s[0] != 0x02E0 and s[0] != 0x02E2]
     user_segs.sort(key=lambda s: s[0])
-
-    # Normalize architectural sub-blocks (e.g. split contiguous PMG+Audio block at $7000)
-    normalized_segs: list[tuple[int, int, int]] = []
-    for start, end, size in user_segs:
-        if start == 0x6B00 and end > 0x6FFF:
-            # 5-page active PMG DMA buffer ($6B00-$6FFF, 1280 B)
-            normalized_segs.append((0x6B00, 0x6FFF, 0x0500))
-            # POKEY audio player & music ($7000-end)
-            normalized_segs.append((0x7000, end, end - 0x7000 + 1))
-        else:
-            normalized_segs.append((start, end, size))
-    user_segs = normalized_segs
 
     all_regions: list[MemorySegment] = []
     free_gaps: list[MemorySegment] = []
@@ -556,10 +540,10 @@ def generate_graphical_pdf(
 
     categories = [
         ("CODE", COLORS["CODE"], "Game Engine ($2000), DLI Engine ($6100), Render ($7A00)"),
-        ("GRAPHICS", COLORS["GRAPHICS"], "Playfield VRAM ($3000) & Title/Scroller ($4000)"),
+        ("GRAPHICS", COLORS["GRAPHICS"], "Title/Scroller ($4000); playfield VRAM is BSS at $1000"),
         ("BITMAPS", COLORS["BITMAPS"], "ANTIC Mode E Tileset Sheets ($8000)"),
         ("DLIST", COLORS["DLIST"], "Display Lists (Game $3F00, Title $6000, Intro $2A00)"),
-        ("PMG / AUDIO", COLORS["PMG"], "Player-Missiles ($6800) & Audio Player ($7000)"),
+        ("PMG / AUDIO", COLORS["PMG"], "Audio Player ($7000); active PMG is BSS at $0B00"),
         ("METADATA", COLORS["METADATA"], "Scene SoA Tables, Title Code & Intro Music ($5000)"),
         ("FREE RAM", COLORS["FREE"], "Available unallocated memory gaps"),
         ("HARDWARE / ROM", COLORS["HARDWARE"], "GTIA/ANTIC/POKEY ($D000) & OS ROM ($C000+)"),

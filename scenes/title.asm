@@ -81,14 +81,14 @@ TITLE_LOGO_OFFSET     = 15    ; (40 - 5 * 2) / 2
 TITLE_LOGO_LINE_BYTES = 320   ; 8 rows * 40 bytes per character row
 TITLE_LOGO_BYTES      = 1280  ; 4 * 320 bytes
 
-title_text_call       = GAME_VRAM + $0000 ; $3000–$313F
-title_text_of_the     = GAME_VRAM + $0140 ; $3140–$327F
-title_text_wintermoon = GAME_VRAM + $0280 ; $3280–$33BF
-title_text_logo       = GAME_VRAM + $03C0 ; $33C0–$38BF (1,280 bytes)
+title_text_call       = GAME_VRAM + $0000 ; +$000–$13F
+title_text_of_the     = GAME_VRAM + $0140 ; +$140–$27F
+title_text_wintermoon = GAME_VRAM + $0280 ; +$280–$3BF
+title_text_logo       = GAME_VRAM + $03C0 ; +$3C0–$8BF (1,280 bytes)
 
 ; Compile-time bounds assertions
-.if (title_text_logo + TITLE_LOGO_BYTES - 1) > $38BF
-    .error "title_text_logo exceeds $38BF"
+.if (title_text_logo + TITLE_LOGO_BYTES - 1) > (GAME_VRAM + $08BF)
+    .error "title_text_logo exceeds GAME_VRAM+$8BF"
 .endif
 
 
@@ -110,7 +110,7 @@ title_text_logo       = GAME_VRAM + $03C0 ; $33C0–$38BF (1,280 bytes)
     dex
     bpl @clr_gtia
 
-    ; Clear active PMG memory buffer ($6B00-$6FFF, 1,280 bytes: Missiles + P0..P3)
+    ; Clear active PMG memory buffer (PMG_MISSILES.., 1,280 bytes: Missiles + P0..P3)
     tax
 @clr_pmg
     sta PMG_MISSILES,x
@@ -152,7 +152,7 @@ title_text_logo       = GAME_VRAM + $03C0 ; $33C0–$38BF (1,280 bytes)
     lda #0
     sta fire_released
 
-    ; Clear exactly 2,240 bytes of title text overlay & logo ($3000-$38BF)
+    ; Clear exactly 2,240 bytes of title text overlay & logo (GAME_VRAM+$000..$8BF)
     ldx #0
 @clr_text
     sta GAME_VRAM + $0000,x

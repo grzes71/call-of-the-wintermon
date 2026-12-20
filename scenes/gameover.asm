@@ -34,8 +34,8 @@ GAMEOVER_CLEAR_BYTES  = GAMEOVER_HEADER_BYTES + GAMEOVER_TEXT_BYTES ; 1040
 GAMEOVER_HOLD_FRAMES  = 50       ; Minimum hold delay (50 PAL frames = 1.0 second)
 
 ; --- Buffers inside GAME_VRAM (no new XEX segment; cleared on every entry) ---
-gameover_header_buf = GAME_VRAM + $0000    ; $3000-$313F, 320 B
-gameover_text_buf   = GAME_VRAM + $0140    ; $3140-$340F, 720 B
+gameover_header_buf = GAME_VRAM + $0000    ; +$000-$13F, 320 B
+gameover_text_buf   = GAME_VRAM + $0140    ; +$140-$40F, 720 B
 
 ; --- Variant ids (gameover_result) ---
 GAMEOVER_FAILURE = 0
@@ -104,7 +104,7 @@ gameover_colors_success:
     .byte GAMEOVER_SUCCESS_HDR_PF0, GAMEOVER_SUCCESS_HDR_PF1, GAMEOVER_SUCCESS_HDR_PF2
     .byte GAMEOVER_SUCCESS_TXT_PF1, GAMEOVER_SUCCESS_TXT_PF2, GAMEOVER_COLOR_BK
 
-; --- Game Over texts live in their own segment (GAMEOVER_TEXT at $BC00): the
+; --- Game Over texts live in the SCENE_TABLES segment (main.asm): the
 ;     compact data is ~850 B, so the code+display-list page stays under 1 KB.
 ;     The include happens in main.asm; the labels below are resolved there.
 
@@ -215,7 +215,7 @@ dlist_gameover_success = dlist_gameover_failure
     dex
     bpl @clr_gtia
 
-    ; 3. Clear the active PMG memory buffer ($6B00-$6FFF, 1,280 bytes)
+    ; 3. Clear the active PMG memory buffer (PMG_MISSILES.., 1,280 bytes)
     tax
 @clr_pmg
     sta PMG_MISSILES,x
@@ -314,7 +314,7 @@ dlist_gameover_success = dlist_gameover_failure
 ; ==============================================================================
 ; GAMEOVER CLEAR BUFFERS
 ; Clears exactly GAMEOVER_CLEAR_BYTES (1040) of GAME_VRAM: the 320-byte header
-; buffer and the 720-byte text buffer ($3000-$340F). Nothing at $3410 or beyond is
+; buffer and the 720-byte text buffer (GAME_VRAM+$000..$40F). Nothing at GAME_VRAM+$410 or beyond is
 ; touched - the rest of the playfield buffer is refilled when gameplay resumes.
 ; ==============================================================================
 .proc gameover_clear_buffers

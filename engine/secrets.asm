@@ -5,7 +5,7 @@
 ; Every secret definition in scenes/definitions.json carries a rendering channel:
 ; - "missiles" (default): 4 Missiles (M0..M3) grouped into a single 8-pixel wide
 ;   Player (5th player), positioned via HPOSM0..HPOSM3 and coloured via COLPF3
-;   (both set by the DLI per zone), bitmap in PMG_MISSILES ($6B00 + Y)
+;   (both set by the DLI per zone), bitmap in PMG_MISSILES (+ Y)
 ; - "player": one of Players 1..3 (HPOSP1..3 / COLPM1..3), bitmap in
 ;   PMG_PLAYER1..3, sharing the channel budget of its platform row with the
 ;   enemies (the compiler keeps enemies + secrets of one dependency stage

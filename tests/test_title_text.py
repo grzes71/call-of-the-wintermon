@@ -355,23 +355,29 @@ def test_text_centering_and_row_margins(emu_env):
 
 
 def test_clearing_bounds_and_sentinels(emu_env):
-    """Verify that title_init clears exactly 2,240 bytes ($3000-$38BF) and does not touch $38C0+."""
+    """Verify that title_init clears exactly 2,240 bytes (GAME_VRAM+$000..$8BF) and nothing around them."""
     mpu, labels = emu_env
+    vram = labels["GAME_VRAM"]
+    end = vram + 0x08C0
+    # The active PMG area directly below GAME_VRAM is cleared on purpose, so the
+    # "before" sentinels sit below whichever buffer starts first.
+    pmg = labels["PMG_MISSILES"]
+    first = pmg if pmg + labels["PMG_ACTIVE_SIZE"] == vram else vram
 
     # Fill sentinels
-    mpu.memory[0x2FFE] = 0xAA
-    mpu.memory[0x2FFF] = 0x55
-    for addr in range(0x38C0, 0x3900):
+    mpu.memory[first - 2] = 0xAA
+    mpu.memory[first - 1] = 0x55
+    for addr in range(end, end + 0x40):
         mpu.memory[addr] = 0xEE
 
     run_subroutine(mpu, labels["TITLE_INIT"])
 
-    # Sentinels before $3000
-    assert mpu.memory[0x2FFE] == 0xAA
-    assert mpu.memory[0x2FFF] == 0x55
+    # Sentinels before the runtime buffers
+    assert mpu.memory[first - 2] == 0xAA
+    assert mpu.memory[first - 1] == 0x55
 
-    # Sentinels at $38C0 and beyond must remain completely untouched
-    for addr in range(0x38C0, 0x3900):
+    # Sentinels at GAME_VRAM+$8C0 and beyond must remain completely untouched
+    for addr in range(end, end + 0x40):
         assert mpu.memory[addr] == 0xEE, f"Memory corrupted at 0x{addr:04X}"
 
 

@@ -9,30 +9,38 @@
     icl 'zeropage.asm'
 
 ; --- Memory Map Equates ---
-CODE_ADDR   = $2000
-FONT_ADDR   = $2400     ; 1 KB aligned font (1024 bytes: $2400-$27FF)
-INTRO_VRAM  = $2800     ; Intro text VRAM (480 bytes: $2800-$29DF, 12 lines x 40 cols)
-INTRO_DLIST = $2A00     ; Intro display list (~30 bytes: $2A00-$2A1D)
-TILES_META  = $2A30     ; Tileset SoA metadata & row offset tables (~494 bytes: $2A30-$2C1D)
-GAME_VRAM   = $3000     ; Playfield VRAM: ANTIC Mode D ($0D) 160x96 2bpp ($3000-$3F5F: 92 scene lines + Narrow HUD 128x8)
-HUD_VRAM    = $3E60     ; In-Game HUD VRAM (256 bytes: $3E60-$3F5F, 8 lines x 32 bytes)
-GAME_DLIST  = $3F60     ; Gameplay Display List (~141 bytes: $3F60-$3FED, strictly within $3C00-$3FFF)
-TITLE_VRAM  = $4000     ; Title Scroll VRAM & Text ($4000-$40C6, 4 KB aligned)
-SCENES_DATA = $5000     ; Scene runtime engine (secrets + channel dispatch/enemies/sfx): $5000-$5BFF
-SCENE_TABLES = $9DFE    ; Scene SoA tables + pointer tables + per-scene DLI blocks + platforms engine,
-                        ; in the RAM freed by the smaller tilesets (they end at $A20B, keeping 499 B
-                        ; of tile headroom before the tables); budget: $A400-$BBFF = 6,144 bytes
-DLIST_ADDR  = $6000     ; Title Display List (99 bytes: $6000-$6062, 1 KB aligned)
-DLI_BUFFERS = $6100     ; Unified DLI Engine & Double Buffers ($6100-$6706)
-GAMEOVER_CODE = $5C00    ; Game Over / Victory module: 2 display lists + DLI chain + builder
-                        ; (free tail of the $5000 block: runtime ends $5B94, title DL at $6000)
-GAMEOVER_TEXT = $BD00   ; Game Over texts (generated compact data, ~634 B)
-RENDER_TABLES = $6800   ; Render Lookup Tables: Flip byte (256 B, page aligned) + Playfield row offsets (192 B) — reclaims $6800-$6AFF (MEM-006)
-INTRO_CODE_ADDR = $69C0 ; Intro screen handler: relocated out of the $2000 CODE block (which was down to 21 B of headroom)
-PMG_ADDR    = $6800     ; Player-Missile Graphics base: 2 KB aligned (PMBASE=$68, active memory $6B00-$6FFF)
-AUDIO_ADDR  = $7000     ; Audio Player & Music Buffers
-RENDER_CODE = $7A00     ; Playfield Blitter Engine & Sprites Data (headroom before $8000 expanded)
-TILES_ADDR  = $8000     ; ANTIC Mode E Tileset Bitmaps (16,237 bytes: $8000-$BF6C)
+; Runtime-only (BSS) buffers live in $0800-$1FFF. DOS owns that area only while
+; the XEX loads; the game never returns to DOS and uses no CIO, so the buffers
+; may overwrite it once `start` runs (see the RESET note there). Nothing in the
+; XEX may load below $2000. scripts/check_memory.py enforces both rules using
+; GAME_VRAM/GAME_VRAM_SIZE and PMG_MISSILES/PMG_ACTIVE_SIZE from gen/main.lab.
+PMG_ADDR    = $0800     ; BSS: PMG base, 2 KB aligned (PMBASE=$08); single-line DMA fetches only $0B00-$0FFF
+GAME_VRAM   = $1000     ; BSS: playfield VRAM, ANTIC Mode D 160x96 canvas (92 scene lines + narrow HUD),
+                        ; $1000-$1F5F, inside one 4 KB block
+                        ; also overlaid by the title bitmaps and the Game Over buffers
+HUD_VRAM    = GAME_VRAM + 3680 ; In-game HUD VRAM (256 bytes, 8 lines x 32 bytes)
+
+; Loaded segments ($2000-$BFFF), in address order (sizes: see `make check_memory`)
+CODE_ADDR   = $2000     ; start-up, state machine, scenes/game.asm
+FONT_ADDR   = $2400     ; 1 KB aligned font ($2400-$27FF)
+INTRO_VRAM  = $2800     ; Intro text VRAM (480 bytes: 12 lines x 40 cols)
+INTRO_DLIST = $2A00     ; Intro display list
+TILES_META  = $2A30     ; Tileset metadata, hero sprite, status line, scroll engine
+FREE_3000   = $3000     ; free: $3000-$3F5F (3,936 B, former gameplay VRAM)
+GAME_DLIST  = $3F60     ; Gameplay + scene title card display lists (inside the $3C00 1 KB page)
+TITLE_VRAM  = $4000     ; Title vertical scroll buffer + text, title code, hero engine, intro music
+SCENES_DATA = $5000     ; Scene runtime engine (secrets, channel dispatch, enemies, SFX)
+GAMEOVER_CODE = $5C00   ; Game Over / Victory module: 2 display lists + DLI chain + builder (1 KB page)
+DLIST_ADDR  = $6000     ; Title display list (1 KB aligned) + scene object init helpers
+DLI_BUFFERS = $6100     ; Unified DLI engine & double buffers + platform state part 1
+RENDER_TABLES = $6800   ; Render lookup tables: flip byte (256 B, page aligned) + playfield row offsets
+INTRO_CODE_ADDR = $69C0 ; Intro screen handler + platform carry logic
+FREE_6B00   = $6B00     ; free: $6B00-$6FFF (1,280 B, former PMG active area; adjoins the audio block)
+AUDIO_ADDR  = $7000     ; Audio player & title music
+RENDER_CODE = $7A00     ; Playfield blitter engine & sprites data (must keep room before $8000)
+TILES_ADDR  = $8000     ; ANTIC Mode E tileset bitmaps
+SCENE_TABLES = $9DFE    ; Scene SoA tables, per-scene DLI blocks, Game Over texts, secret SFX,
+                        ; game over & victory music; must end at or below $BFFF
 
 ; --- Gameplay & Title Buffer Equates ---
 SCENE_PLAYFIELD_LINES = 92
@@ -44,8 +52,8 @@ GAME_VRAM_LINES       = 96
 GAME_VRAM_PITCH       = 40
 TITLE_VS_BUF_LEN      = 120   ; 3 lines * 40 bytes for vertical scroll window (L0, L1, L2)
 
-; --- PMG Equates (Single-Line Resolution at PMBASE=$68, active memory $6B00-$6FFF) ---
-PMG_ACTIVE_SIZE = 1280  ; 5 pages: Missiles ($6B00) + P0..P3 ($6C00..$6FFF)
+; --- PMG Equates (single-line resolution, active memory PMG_ADDR+$300..+$7FF) ---
+PMG_ACTIVE_SIZE = 1280  ; 5 pages: Missiles (+$300) + P0..P3 (+$400..+$7FF)
 PMG_SIZE        = 1280  ; Alias for active PMG size
 PMBASE_PAGE     = >PMG_ADDR
 PMG_MISSILES    = PMG_ADDR + $0300
@@ -66,6 +74,22 @@ start
     ora #$02            ; Bit 1 = 1: disable BASIC ROM
     sta PORTB
     cli
+
+    ; The BSS buffers below $2000 overwrite DOS from here on:
+    ; - RESET must not warm start into the overwritten DOS (DOSINI/DOSVEC), so
+    ;   COLDST <> 0 turns RESET into a cold start (reboot).
+    ; - A DOS may have hooked the VBI with handlers in low memory; point both
+    ;   VBI vectors back to the OS exits (the game installs no VBI handlers).
+    lda #1
+    sta COLDST
+    lda #6
+    ldx #>SYSVBV
+    ldy #<SYSVBV
+    jsr SETVBV
+    lda #7
+    ldx #>XITVBV
+    ldy #<XITVBV
+    jsr SETVBV
 
     ; Initialize state machine variables
     lda #STATE_TITLE
@@ -234,10 +258,10 @@ dlist_intro
     icl 'engine/scroll.asm'
 
 ; ==============================================================================
-; GAME PLAYFIELD VRAM SEGMENT ($3000)
+; GAME PLAYFIELD VRAM (GAME_VRAM = $1000, BSS)
 ; ANTIC Mode D ($0D, 160x92 scene = 3680 B + 128x8 narrow HUD = 256 B, total 3,936 bytes)
-; 4 KB aligned: strictly within $3000-$3FFF (never crosses 4 KB boundary)
-; Uninitialized BSS buffer (cleared at runtime; omitted from XEX file to save 3,936 B)
+; 4 KB aligned: strictly within $1000-$1FFF (never crosses 4 KB boundary)
+; Uninitialized BSS buffer below $2000 (cleared at runtime; not stored in the XEX)
 ; ==============================================================================
 game_vram_buf = GAME_VRAM
 
@@ -252,7 +276,7 @@ dlist_game
     .byte DL_BLANK8
     .byte DL_BLANK8
 
-    ; Line 0 with LMS (starts at $3000, 3680 bytes -> ends at $3E5F, 92 lines)
+    ; Line 0 with LMS (starts at GAME_VRAM, 3680 bytes, 92 lines)
     .byte DL_MODE_D | DL_LMS
     .word GAME_VRAM
     :5 .byte DL_MODE_D          ; Lines 1-5
@@ -332,10 +356,9 @@ title_vs_buf
 ; ==============================================================================
 ; SCENE RUNTIME ENGINE SEGMENT ($5000)
 ; Scene runtime code (secrets + sprite channel dispatch, enemies, SFX). The
-; per-scene DLI blocks (241 B/scene) moved to the SCENE DATA TABLES segment
-; ($A800), because they grow with the scene count exactly like the SoA tables
-; and this block has to stay inside $5000-$5BFF (the Game Over module uses
-; $5C00-$5F09 and the Title display list starts at $6000).
+; per-scene DLI blocks live in the SCENE DATA TABLES segment (SCENE_TABLES),
+; because they grow with the scene count exactly like the SoA tables, and this
+; block has to stay inside $5000-$5BFF (the Game Over module starts at $5C00).
 ; ==============================================================================
     org SCENES_DATA
     icl 'engine/secrets.asm'
@@ -473,12 +496,12 @@ title_dl_vs_addr
 
 ; ==============================================================================
 ; UNIFIED DLI ENGINE & DOUBLE BUFFERS SEGMENT ($6100)
-; Strictly between Title DList ($6079) and PMG ($6800)
+; Strictly between the title DL helpers and the render tables ($6800)
 ; ==============================================================================
     org DLI_BUFFERS
     icl 'engine/dli.asm'
 
-; --- Active Scene Platforms State Part 1 (218 B in $6706-$67DF < $6800) ---
+; --- Active Scene Platforms State Part 1 (must end below $6800) ---
 plat_count        .byte 0
 plat_movement     :42 .byte 0
 plat_dir          :42 .byte 0
@@ -515,7 +538,6 @@ enemies_plat_idx    :MAX_ENEMIES .byte 0
 
 ; ==============================================================================
 ; RENDER LOOKUP TABLES SEGMENT ($6800)
-; Reclaims $6800-$6AFF (768 B) unused by GTIA single-line PMG DMA (MEM-006)
 ; Page-aligned at $6800 for 0-cycle crossing overhead on flip_byte_2bpp
 ; ==============================================================================
     org RENDER_TABLES
@@ -523,30 +545,28 @@ enemies_plat_idx    :MAX_ENEMIES .byte 0
 
 ; ==============================================================================
 ; INTRO SCREEN HANDLER SEGMENT ($69C0)
-; Relocated from the $2000 CODE block (which was down to 21 bytes of headroom)
-; into the free PMG headroom between the render lookup tables ($69BF) and the active
-; PMG buffer ($6B00). Single-line PMG DMA (PBASE=$68) only fetches $6B00-$6FFF,
-; so this area is never overwritten by the player/missile graphics hardware.
+; Directly after the render lookup tables; must end below $6B00 (FREE_6B00).
 ; ==============================================================================
     org INTRO_CODE_ADDR
     icl 'scenes/intro.asm'
     icl 'engine/platforms_carry.asm'
 
 ; ==============================================================================
-; PLAYER-MISSILE GRAPHICS (PMG) ACTIVE MEMORY SEGMENT ($6B00)
-; GTIA single-line resolution DMA (PMBASE=$68) only accesses $6B00-$6FFF (1,280 B):
-; - Missiles: $6B00
-; - Player 0: $6C00
-; - Player 1: $6D00
-; - Player 2: $6E00
-; - Player 3: $6F00
-; Uninitialized BSS buffer (cleared at runtime; omitted from XEX file to save 1,280 B)
+; PLAYER-MISSILE GRAPHICS (PMG) ACTIVE MEMORY (PMG_ADDR = $0800, BSS)
+; GTIA single-line resolution DMA (PMBASE=$08) only accesses $0B00-$0FFF (1,280 B):
+; - Missiles: $0B00
+; - Player 0: $0C00
+; - Player 1: $0D00
+; - Player 2: $0E00
+; - Player 3: $0F00
+; Uninitialized BSS buffer below $2000 (cleared at runtime; not stored in the XEX).
+; $6B00-$6FFF (FREE_6B00) is free for loaded data and adjoins the audio block.
 ; ==============================================================================
 pmg_memory = PMG_MISSILES
 
 ; ==============================================================================
 ; AUDIO SYSTEM SEGMENT ($7000)
-; Isolated from VRAM ($4000) and Display List ($6000)
+; Isolated from VRAM and display lists
 ; ==============================================================================
     org AUDIO_ADDR
     icl 'lib/audio.asm'
@@ -577,13 +597,8 @@ init_disable_basic
 
 ; ==============================================================================
 ; TILES GRAPHICS DATA SEGMENT ($8000)
-; Mode E 2bpp bitmapped sheets (sizes are generated by scripts/convert_tiles.py):
-; - castles: 1,936 bytes ($8000-$878F)
-; - depths:  3,100 bytes ($8790-$93AB)
-; - hell:    1,960 bytes ($93AC-$9B53)
-; - trees:   1,680 bytes ($9B54-$A1E3)
-; Total: 8,676 bytes ($8000-$A1E3) -> strictly below the Scene Data Tables at $A800
-; (the 1,564 B gap $A1E4-$A7FF is headroom for future tileset edits).
+; Mode E 2bpp bitmapped sheets (castles, depths, hell, trees); sizes are generated
+; by scripts/convert_tiles.py. Must end below SCENE_TABLES.
 ; ==============================================================================
     org TILES_ADDR
 tiles_castles_data
@@ -597,14 +612,11 @@ tiles_trees_data
 tiles_data_end
 
 ; ==============================================================================
-; SCENE DATA TABLES SEGMENT ($A800, above the tilesets)
+; SCENE DATA TABLES SEGMENT (SCENE_TABLES, directly above the tilesets)
 ; Scene definitions, platforms, objects, every pointer table the engine indexes
 ; (`scene_elem_*_lo/hi`, `scene_secret_*`, ...) and the per-scene DLI blocks
-; (241 B/scene). Placed in the RAM freed by the smaller tilesets so the scene
-; count can grow (7 scenes planned) without competing for the $5000 block
-; (runtime code) or the $6000 title DL.
-; Budget: $A400-$BBFF = 6,144 bytes (the game over texts own $BC00-$BFFF);
-; keep the tilesets below $A400 (they end at $A20B today).
+; (209 B/scene), followed by the Game Over texts, the secret SFX and the game
+; over / victory music. Everything here must end at or below $BFFF.
 ; ==============================================================================
     org SCENE_TABLES
     icl 'engine/platforms.asm'

@@ -16,7 +16,7 @@ Teraz Wommbath musi zebrać albumy i dostarczyć je, nim nadejdzie świt!
 
 ## Architektura gry i silnika Atari 8-bit
 
-Plik wynikowy `call_of_the_wintermon.xex` został zaprojektowany z myślą o komputerach Atari 800XL / 65XE z 64 KB RAM (kod, grafika i bufory mieszczą się ściśle w przestrzeni użytkownika `$2000`–`$BFFF` poniżej pamięci OS ROM i rejestrów sprzętowych `$C000`–`$DFFF`):
+Plik wynikowy `call_of_the_wintermon.xex` został zaprojektowany z myślą o komputerach Atari 800XL / 65XE z 64 KB RAM (kod i dane ładowane z pliku mieszczą się ściśle w przestrzeni użytkownika `$2000`–`$BFFF` poniżej pamięci OS ROM i rejestrów sprzętowych `$C000`–`$DFFF`; bufory czasu działania, czyli VRAM rozgrywki `$1000`–`$1F5F` i aktywne PMG `$0B00`–`$0FFF`, leżą w obszarze DOS `$0800`–`$1FFF`, który gra zajmuje dopiero po załadowaniu; RESET wykonuje wtedy zimny start):
 
 - **Ekran tytułowy**:
   - Grafika bitmapowa ANTIC Mode D Narrow (128 × 96 pikseli, 2 bpp).

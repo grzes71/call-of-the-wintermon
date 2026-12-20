@@ -3,7 +3,7 @@
 ; Target: Atari 800XL / 65XE (MOS 6502)
 ; Mode: ANTIC Mode D ($0D, 160x96 2bpp, 2 scanlines/line, 40 bytes/line x 96 lines = 3,840 bytes)
 ; Features:
-; - Full VRAM clearing ($3000-$3EFF)
+; - Full VRAM clearing (GAME_VRAM..+$EFF)
 ; - Parameterized scene rendering (A = scene_id)
 ; - Automatic GTIA palette register setup
 ; - Direct 6502 row blitting with clipping
@@ -61,7 +61,7 @@
 @valid_scene
     sta active_scene_id
 
-    ; 1. Clear Game VRAM (3,840 bytes at $3000-$3EFF)
+    ; 1. Clear Game VRAM (3,840 bytes at GAME_VRAM..+$EFF)
     jsr clear_game_vram
 
     ; 2. Configure GTIA palette registers from primary tileset of the scene

@@ -6,7 +6,7 @@ Display: ANTIC Mode E + Player-Missile Graphics (5th Player / 4 Missiles Mode)
 In 5th Player mode:
 - 4 Missiles (M0, M1, M2, M3) are combined to form one 8-pixel wide sprite.
 - SIZEM = 0 (1x normal missile width = 2 color clocks per missile).
-- Each scanline in PMG_MISSILES ($6B00 + Y) stores the 4 missiles in 1 byte:
+- Each scanline in PMG_MISSILES (+ Y) stores the 4 missiles in 1 byte:
     Bits 1-0: Missile 0 (Pixel 0 = bit 1, Pixel 1 = bit 0)
     Bits 3-2: Missile 1 (Pixel 2 = bit 3, Pixel 3 = bit 2)
     Bits 5-4: Missile 2 (Pixel 4 = bit 5, Pixel 5 = bit 4)

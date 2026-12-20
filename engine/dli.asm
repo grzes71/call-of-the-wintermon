@@ -113,7 +113,7 @@ dli_table_ptrs_hi
     sta dli_swap_requested
     sta dli_pas_idx
 
-    ; 2. Clear active PMG memory buffer ($6B00-$6FFF, 1,280 bytes: Missiles + P0..P3)
+    ; 2. Clear active PMG memory buffer (PMG_MISSILES.., 1,280 bytes: Missiles + P0..P3)
     lda #0
     tax
 @clr_pmg

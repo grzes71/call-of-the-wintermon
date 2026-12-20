@@ -273,17 +273,17 @@ def test_gameplay_vram_and_pmg_reservation() -> None:
             labels[m.group(2).upper()] = int(m.group(1), 16)
 
     # 1. Verify addresses and hardware alignment
-    assert labels["GAME_VRAM"] == 0x3000
+    assert labels["GAME_VRAM"] == 0x1000, "GAME_VRAM is a BSS buffer below $2000"
     assert labels["GAME_VRAM"] % 0x1000 == 0, "GAME_VRAM must be 4 KB aligned"
-    assert labels["GAME_VRAM_BUF"] == 0x3000
+    assert labels["GAME_VRAM_BUF"] == 0x1000
 
     assert labels["GAME_DLIST"] == 0x3F60
     assert labels["DLIST_GAME"] == 0x3F60
     assert labels["GAME_DLIST"] % 0x0400 == 0 or labels["GAME_DLIST"] >= 0x3C00, "GAME_DLIST must not cross 1 KB"
 
-    assert labels["PMG_ADDR"] == 0x6800
+    assert labels["PMG_ADDR"] == 0x0800, "PMG is a BSS buffer below $2000"
     assert labels["PMG_ADDR"] % 0x0800 == 0, "PMG_ADDR must be 2 KB aligned for single-line resolution"
-    assert labels["PMBASE_PAGE"] == 0x68
+    assert labels["PMBASE_PAGE"] == 0x08
 
     # 2. Load binary and verify display list structure
     mem = bytearray(0x10000)
@@ -309,9 +309,9 @@ def test_gameplay_vram_and_pmg_reservation() -> None:
     # Byte 3: DL_MODE_D | DL_LMS ($0D | $40 = $4D)
     assert mem[dl_addr + 3] == 0x4D
 
-    # Bytes 4..5: LMS target address ($3000)
+    # Bytes 4..5: LMS target address (GAME_VRAM)
     lms_target = mem[dl_addr + 4] | (mem[dl_addr + 5] << 8)
-    assert lms_target == 0x3000
+    assert lms_target == labels["GAME_VRAM"]
 
     # Remaining 91 scene lines of mode D ($0D), with DL_DLI ($8D) on lines 6, 22, 38, 54, 70, 86
     dli_indices = {5, 21, 37, 53, 69, 85}
@@ -349,8 +349,8 @@ def test_gameplay_vram_and_pmg_reservation() -> None:
         mpu.step()
         steps += 1
 
-    # Verify game_init sets PMBASE to $68
-    assert mem[labels["PMBASE"]] == 0x68
+    # Verify game_init sets PMBASE to the PMG page
+    assert mem[labels["PMBASE"]] == labels["PMBASE_PAGE"]
     # Verify SDLSTL points to dlist_scene_title for initial scene title card
     sdlst = mem[labels["SDLSTL"]] | (mem[labels["SDLSTH"]] << 8)
     assert sdlst == labels["DLIST_SCENE_TITLE"]

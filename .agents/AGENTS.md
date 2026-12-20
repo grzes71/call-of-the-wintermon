@@ -30,6 +30,7 @@ A standard target chain: `assets → data → tests → xex → check_memory`.
 * If OS ROM is enabled (`PORTB` bit 0 = 1):
 * Address ranges `$C000`–`$CFFF` (OS Kernel) and `$D000`–`$DFFF` (Hardware Registers) **MUST NEVER** be used as RAM.
 * All user code, graphics, data, and tables **MUST end at or below `$BFFF**`.
+* Runtime-only (BSS) buffers (gameplay VRAM `$1000`, active PMG `$0B00`) live in the DOS area `$0800`-`$1FFF`. Nothing in the XEX may load below `$2000`, and no XEX segment may overlap a BSS buffer (`scripts/check_memory.py` enforces this from `gen/main.lab`).
 
 
 
