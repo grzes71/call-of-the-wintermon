@@ -118,6 +118,15 @@ jobs:
           }
           "sha=$(git rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Stage versioned release files
+        if: steps.semver.outputs.should_release == 'true'
+        run: |
+          $version = "${{ steps.semver.outputs.version }}"
+          foreach ($name in @("call_of_the_wintermon_pl", "call_of_the_wintermon_en", "call_of_the_wintermon")) {
+            Copy-Item "$name.xex" "$name-$version.xex"
+            Write-Host "Release file: $name-$version.xex ($((Get-Item "$name-$version.xex").Length) bytes)"
+          }
+
       - name: Create GitHub Release
         if: steps.semver.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
@@ -127,9 +136,9 @@ jobs:
           name: ${{ steps.semver.outputs.release_title }}
           body_path: changelog.md
           files: |
-            call_of_the_wintermon_pl.xex
-            call_of_the_wintermon_en.xex
-            call_of_the_wintermon.xex
+            call_of_the_wintermon_pl-${{ steps.semver.outputs.version }}.xex
+            call_of_the_wintermon_en-${{ steps.semver.outputs.version }}.xex
+            call_of_the_wintermon-${{ steps.semver.outputs.version }}.xex
           draft: false
           prerelease: false
         env:

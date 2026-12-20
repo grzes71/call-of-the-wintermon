@@ -2,6 +2,11 @@
 
 <!-- AGENT INSTRUCTIONS: Add new entries below this comment. Use format: ## [YYYY-MM-DD] - [Brief Title] -->
 
+## [2026-12-20] - Version Number in Released XEX File Names
+
+- **Release workflow ([.github/workflows/release.yml](.github/workflows/release.yml))**: release assets are now `call_of_the_wintermon_pl-<version>.xex`, `call_of_the_wintermon_en-<version>.xex` and `call_of_the_wintermon-<version>.xex` (e.g. `call_of_the_wintermon_en-0.5.3.xex`). Local build names are unchanged.
+- **Portal ([scripts/portal/export_releases.py](scripts/portal/export_releases.py))**: `classify_xex_asset` recognises PL / EN / default assets with or without the version suffix, so old and new releases both get download links. Tests: [tests/test_release_assets.py](tests/test_release_assets.py).
+
 ## [2026-12-20] - Move Runtime Buffers Below $2000 (+5,216 B for Music) and Harden Memory Checks
 
 - **BSS relocation ([main.asm](main.asm))**: gameplay VRAM moved from `$3000` to `$1000-$1F5F` and the active PMG from `$6B00` (PMBASE `$68`) to `$0B00-$0FFF` (PMBASE `$08`), in the DOS area that the game only uses after the XEX has loaded. Frees `$3000-$3F5F` (3,936 B) and `$6B00-$6FFF` (1,280 B, next to the audio block at `$7000`). Free RAM in `$2000-$BFFF`: **2,389 B -> 7,582 B** (PL), largest block 1,533 B -> 3,953 B.
